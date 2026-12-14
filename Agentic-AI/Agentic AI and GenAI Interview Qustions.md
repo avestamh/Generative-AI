@@ -5,8 +5,11 @@ Reviewed: **October 20, 2026**. Answers describe engineering tradeoffs, not univ
 
 Use this guide by answering each question aloud, then adding a concrete example, a failure mode, and how you would measure success. Q1–Q50 cover agent systems; Q51–Q80 extend GenAI fundamentals and current production topics.
 
+Senior interview refresh: **December 13, 2026**. Existing repository facts and October tooling notes remain historical; proposed architecture, evaluation gates and examples are recommendations, not verified employer results. Verify current provider versions, pricing, regional availability and regulatory requirements before asserting them in interviews.
+
 ## Table of Contents
 
+- [Agent Evaluation Playbook (deep dive and Python tests)](Agent%20Evaluation%20Playbook.md)
 - [Core Agent Patterns](#core-agent-patterns)
 - [80 Interview Questions + Practical Answers](#80-interview-questions--practical-answers)
   - [1) Foundations](#1-foundations-q1q10)
@@ -70,7 +73,7 @@ Most agentic interview questions fit one of these patterns. Use them to structur
 **A.** An agent is a system in which a model selects actions or tools and adapts subsequent steps using observations to pursue a goal. Explicit planning, retrieval, persistent memory, and multiple agents are optional design choices. A fixed sequence containing an LLM is usually better described as a workflow. See [agent/workflow distinctions](https://www.anthropic.com/research/building-effective-agents).
 
 **Q2. What’s the difference between an LLM and an agent?**  
-**A.** An LLM generates a response from context. An agent adds: **planning**, **tool calls**, **memory/state**, **execution loops**, and often **validation**. The agent uses the LLM as a reasoning component inside a controlled workflow.
+**A.** An LLM is a probabilistic inference component; an agent is the deployed control system around it: model, tool dispatcher, policy enforcement, state, stopping criteria and verification. Evaluate the combination rather than attributing all failures to the model. A fixed LLM workflow may not require an autonomous agent.
 
 **Q3. What is planning in agent systems?**  
 **A.** Planning is decomposing a goal into smaller, executable steps with dependencies and stopping conditions. In production, planning is constrained (finite steps, allowed tools, safe actions).
@@ -88,7 +91,7 @@ Most agentic interview questions fit one of these patterns. Use them to structur
 **A.** Use a predefined workflow when steps, rules, and success conditions are known, such as validating an invoice and routing it for approval. Use an agent when the next step depends on information discovered during execution. Compare both against a simple baseline; flexibility must justify additional latency, cost, and failure modes.
 
 **Q8. What is “agent orchestration”?**  
-**A.** Orchestration is controlling the order of steps, state transitions, tool calls, retries, and branching across components/agents. A graph/state-machine approach makes it predictable and observable.
+**A.** Orchestration governs control flow, state ownership, concurrency, retries, approval and termination. Choose explicit graph transitions for known constraints and model-selected actions for uncertain steps. Persist durable state and enforce invariants outside the model; a graph alone does not guarantee reliability.
 
 **Q9. What is tool calling?**  
 **A.** The model proposes a named operation and arguments; application code authorizes, validates, executes it, and returns the result under the matching call ID. Tools can be nondeterministic, stateful, or unavailable. A model requesting a tool does not prove that it ran or succeeded.
@@ -128,7 +131,7 @@ Most agentic interview questions fit one of these patterns. Use them to structur
 **A.** Store only what’s needed, partition per user/tenant, enforce RBAC, encrypt at rest/in transit, set retention rules, and avoid storing secrets. Consider redaction/PII detection.
 
 **Q20. How do you evaluate RAG quality?**  
-**A.** Evaluate retrieval (precision/recall@k), context relevance, groundedness of answers, and end-task success. Use test sets with known answers, plus human review for critical paths.
+**A.** Evaluate authorized retrieval separately from generation: recall@k = relevant items retrieved / all labeled relevant items; precision@k = relevant items / k; MRR for first relevant result; nDCG for graded ranking. Compare lexical, dense and hybrid/reranked baselines using exact IDs, ambiguous queries, stale documents and revoked access. Measure answer correctness, citation entailment and abstention independently. Diagnose retrieval misses versus generation errors, then optimize p95 and cost per successful task.
 
 ---
 
@@ -138,7 +141,7 @@ Most agentic interview questions fit one of these patterns. Use them to structur
 **A.** Use tools for real-time facts, deterministic operations, state changes, and sensitive actions requiring control. Use the LLM for interpretation, summarization, planning, and natural language generation.
 
 **Q22. What is tool routing?**  
-**A.** Deciding which tool to call (and with what arguments). Routing can be rule-based, LLM-based, or hybrid. Hybrid typically validates LLM suggestions before execution.
+**A.** Tool routing selects the operation and arguments. Measure tool-name accuracy, semantic argument correctness, unnecessary calls and correct abstention using labeled scenarios. Use deterministic routing for clear policy decisions; model routing for ambiguous intent; enforce allowlists, schemas and authorization outside the model. Test unknown tools and changing contracts.
 
 **Q23. What is schema validation for tool calls?**  
 **A.** Validate input types and structure using JSON Schema, Pydantic, or Zod. Then separately enforce business constraints, identity, ownership, permissions, and allowed destinations. Even schema-constrained generation can contain semantically wrong values; schema compliance is not authorization. See [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs).
@@ -147,7 +150,7 @@ Most agentic interview questions fit one of these patterns. Use them to structur
 **A.** Maintain a strict tool registry, require schema validation, disallow unknown tools, add guardrails/critics for tool selection, and bound retries.
 
 **Q25. How do you design tools for reliability?**  
-**A.** Idempotent writes, clear error semantics, timeouts, retries with backoff, circuit breakers, and structured outputs. Tools should be small and single-purpose.
+**A.** Define versioned input/output contracts, explicit error categories, deadlines, identity scopes and stable operation IDs. Retry transient reads with jitter and bounded budgets; for writes reconcile uncertain outcomes using idempotency keys and verified state. Test real sandbox interfaces, throttling, schema drift and timeout after commit.
 
 **Q26. How do you handle partial failures in multi-step tool workflows?**  
 **A.** Persist step status and operation IDs; retry only safe operations. A timeout after a write means its outcome may be unknown: query status or reuse the same idempotency key before resending. Use compensations where valid; some effects cannot be undone. Escalate unresolved outcomes rather than claiming success.
@@ -203,7 +206,7 @@ Most agentic interview questions fit one of these patterns. Use them to structur
 ### 5) Reliability, Safety, Cost & Evaluation (Q41–Q50)
 
 **Q41. How do you evaluate an agent?**  
-**A.** Task success rate, groundedness, tool correctness, latency, cost per task, and failure types. Use offline test suites and, if applicable, online A/B testing.
+**A.** Use five evaluation layers: component/unit, integration/contract, trajectory/orchestration, end-to-end outcome and continuous production. Regression, migration, security, performance and human oversight cut across layers. Grade actual actions and external state separately; build versioned golden and held-out datasets, repeated trials, deterministic checks and calibrated human/model rubrics. Gate releases on critical violations, task success by risk slice, uncertainty, latency and cost. See the [Agent Evaluation Playbook](Agent%20Evaluation%20Playbook.md).
 
 **Q42. What is a “hallucination cascade”?**  
 **A.** A single incorrect assumption leads to a wrong plan and multiple wrong actions. Mitigated by retrieval grounding, validation gates, and deterministic tools.
@@ -218,16 +221,16 @@ Most agentic interview questions fit one of these patterns. Use them to structur
 **A.** Enforce token, step, tool, and wall-clock budgets; measure cost per successful task. Evaluate smaller models, shorter context, and caching with freshness/access rules. Parallelism can reduce elapsed time while increasing total spend. Include retries, retrieval, judge calls, and infrastructure in the cost.
 
 **Q46. What observability is important?**  
-**A.** Traces across nodes, tool call latency/error rates, token usage, step counts, success/failure reasons, and user feedback signals.
+**A.** Correlate run IDs, spans, tool request/result IDs, redacted validated arguments, status, model/prompt/tool versions, state transitions, approval references and latency/cost. Use OpenTelemetry-compatible instrumentation where appropriate; avoid private reasoning and sensitive payloads. Track success, SLOs, error categories, incident rates and business outcomes by task/site/model; sample traces for root-cause analysis and regression cases.
 
 **Q47. What does “idempotency” mean and why does it matter?**  
 **A.** Repeating a request has the same effect as doing it once. This is essential for retries in distributed tool workflows to prevent duplicate writes.
 
 **Q48. How do you test agents reliably?**  
-**A.** Use deterministic unit tests for contracts and policies, sandbox integration tests for real tools, and repeated task-level evaluations for stochastic behavior. Grade outcomes and permitted state changes rather than requiring identical prose or one exact tool path. Keep held-out and adversarial cases separate from development examples.
+**A.** Test deterministic rules with unit tests, actual tool contracts in isolated integration environments, flexible trajectory invariants, and end-to-end state with repeated stochastic trials. Run regression on every relevant change, adversarial and migration tests before release, and production monitoring afterward. Use mocks for fast feedback but never as proof of real integration. See the [playbook and runnable trajectory tests](Agent%20Evaluation%20Playbook.md).
 
 **Q49. What is human-in-the-loop (HITL)?**  
-**A.** A checkpoint where a person reviews or edits a proposed action. Present exact arguments, targets, and consequences; bind approval to that proposal and recheck permissions/preconditions on resume. Persist pending approvals and expire stale ones. A vague approval should not authorize a changed action.
+**A.** Distinguish offline human labeling, runtime approval and operational oversight. Persist exact proposed action, evidence, reviewer identity and version; on edit invalidate old approval, on deny/expiry do not execute, on resume recheck authorization and state. Test stale approvals, revoked permissions, duplicate resumes and crash after commit. Measure risky-action routing recall, false escalation rate, review time, agreement and independently verified outcomes. Acceptance is not proof of correctness.
 
 **Q50. Give an end-to-end example: customer support agent.**  
 **A.** Authenticate the user → classify the issue → retrieve authorized policy evidence → read current order status → draft an answer or proposed action → validate policy and permissions → obtain approval if required → perform an idempotent update → verify its result → report the outcome. Retain only necessary memory and audit data.
@@ -277,7 +280,7 @@ Most agentic interview questions fit one of these patterns. Use them to structur
 **A.** Keep durable task state and artifacts outside the prompt; summarize older interaction while preserving constraints, decisions, source links, and pending actions. Retrieve details on demand and test whether compaction loses important information. A summary is a lossy view, so it should not become the sole record of permissions or completed writes.
 
 **Q63. What are hybrid retrieval and reranking?**  
-**A.** Hybrid retrieval combines lexical matching, useful for exact terms/IDs, with dense semantic retrieval. Fuse candidates and optionally rerank query-document pairs before selecting context. Measure retrieval recall, answer quality, and latency on your corpus; no fixed fusion method or top-k is optimal everywhere. See [contextual retrieval](https://www.anthropic.com/research/contextual-retrieval).
+**A.** Compare lexical retrieval for identifiers, dense search for semantics and hybrid fusion followed by optional reranking. For approximate nearest neighbor indexing tune recall/latency/memory trade-offs (e.g. HNSW search breadth or IVF probe count); evaluate against exact search on a representative slice. Assess metadata filtering, updates, tenancy and index rebuild cost. Choose settings from measured recall@k, nDCG, p95 and downstream task success rather than universal defaults.
 
 **Q64. How do you choose chunking and evaluate retrieval?**  
 **A.** Respect document structure and keep enough local context for interpretation. Preserve source IDs, versions, and access metadata. Compare chunk sizes, overlap, and parent/child strategies using labeled queries; inspect recall@k and ranking quality such as MRR/nDCG. Diagnose parsing and retrieval separately from generation.
@@ -311,13 +314,13 @@ Most agentic interview questions fit one of these patterns. Use them to structur
 **A.** Durable execution persists enough workflow state to resume after interruptions. A checkpoint alone cannot make an external side effect exactly once: a process may crash after the write but before recording it. Use stable operation IDs, idempotency keys, transactional boundaries where available, and reconciliation for uncertain outcomes.
 
 **Q73. How do you evaluate outcomes versus trajectories?**  
-**A.** Outcome grading checks the final answer or external state; trajectory grading inspects tool choices, permissions, intermediate errors, and unnecessary work. Accept multiple valid execution paths. Combine deterministic checks with rubric-based graders and human calibration; keep the grader and task environment versioned. See [agent evaluation guidance](https://www.anthropic.com/research/demystifying-evals-for-ai-agents).
+**A.** Grade external outcome and observable execution independently. Normalize trusted tool/span events; check required calls, semantic arguments, forbidden actions, causal order, approvals and retry budgets. Exact sequences suit fixed workflows; partial-order invariants suit flexible agents. A correct final answer cannot excuse an unauthorized action. Use deterministic checks first and calibrated judges for semantic qualities. See [trajectory evaluation and Python example](Agent%20Evaluation%20Playbook.md).
 
 **Q74. What do pass@k and pass^k measure?**  
 **A.** pass@k asks whether at least one of k attempts succeeds; pass^k asks whether all k succeed. Under an independent, equal-success-probability model with probability p, these are 1−(1−p)^k and p^k. State sampling assumptions and repeated-trial protocol; a best-of-many result is different from first-attempt reliability. See [evaluation metrics](https://www.anthropic.com/research/demystifying-evals-for-ai-agents).
 
 **Q75. What can go wrong with an LLM-as-judge?**  
-**A.** Judges can favor verbosity, position, or familiar styles and can be manipulated by candidate text. Use explicit rubrics, representative human-labeled calibration cases, blinded comparisons, and executable checks where possible. Track disagreement and grader drift; treat generated confidence as uncalibrated unless measured.
+**A.** Use judges only for qualities difficult to verify programmatically; define dimension-specific rubrics and examples, compare against held-out SME labels, track agreement and false passes on critical cases, blind/randomize pairwise order, guard against candidate injection and version judge prompts/models. Recalibrate on distribution changes. A model judge does not substitute for external state, permissions or regulatory validation.
 
 **Q76. How do you prevent cross-tenant leakage through RAG, memory, and caches?**  
 **A.** Derive tenant/user scope from authenticated server context. Enforce authorization when reading sources, retrieving chunks, loading memory, and returning cached results. Include permission scope and relevant versions in cache keys, and invalidate on access/data changes. Test revoked access and identical queries from different tenants.
@@ -326,13 +329,13 @@ Most agentic interview questions fit one of these patterns. Use them to structur
 **A.** The runtime around a model that manages tools, permissions, state, context, budgets, execution, and verification. Model quality and harness quality interact, so evaluate the deployed combination. For long tasks, persist artifacts and progress, support cancellation/recovery, and verify actual results before reporting completion.
 
 **Q78. How should you choose an agent framework today?**  
-**A.** Start with required control flow, persistence, tool integration, provider support, deployment, and observability. A direct SDK loop may suffice. LangChain create_agent offers a higher-level agent interface; LangGraph supports explicit graph orchestration. Evaluate Microsoft Agent Framework where its ecosystem fits. Verify versions and maintenance rather than copying old tutorials. See the tooling notes below.
+**A.** Choose the simplest control structure and evaluate persistence, provider portability, security boundaries, testability, observability and operational ownership. Compare a direct SDK loop, fixed workflow and graph on the same suite; choose a framework only when its capabilities justify complexity. For model/provider changes, contract-test messages, tool arguments, streaming, errors and embeddings, then run paired regression, shadow read-only and canary with rollback. Verify framework versions and provider capabilities from current official docs.
 
 **Q79. How would you diagnose a slow, expensive agent?**  
 **A.** Trace model time, tool latency, context size, retries, and redundant steps. Optimize the largest measured contributor: use narrower retrieval, fewer calls, calibrated model routing, safe caching, or independent-call parallelism. Rerun the same task suite and compare p95 latency and cost per successful task while checking quality and safety.
 
 **Q80. Design an enterprise research assistant with citations and optional actions.**  
-**A.** Clarify users, data sensitivity, allowed actions, and acceptance metrics. Begin with permission-filtered retrieval and source-linked answers, then add tools behind external policy checks. Persist task state, verify citations and action postconditions, and evaluate missing evidence, injected content, stale data, API failures, and revoked access. Roll out with measured success thresholds, monitoring, and rollback.
+**A.** Clarify intended use, users, regulated risk, data sources, allowed actions, accountable owners and business baseline. Start with permission-filtered retrieval, source-linked claims and abstention; add tools behind server-side policy and durable review gates. Define five evaluation layers and risk-sliced acceptance criteria; test injected content, revoked access, stale evidence, partial failures and migrations. Deploy incrementally with SLOs, incident ownership, rollback and audit evidence. Communicate trade-offs using task success, time saved, rework, cost and residual risks; do not equate a model score with compliance.
 
 ---
 
@@ -481,6 +484,10 @@ Below is a practical playbook for when a manager assigns a project with little d
 - Retrieval relevance tests
 - Tool correctness tests (with mocks)
 - Regression tests for known failures
+- Real sandbox contract tests, trajectory invariants and independent terminal-state checks
+- Repeated trials, calibrated SME/model graders, risk-sliced gates and confidence intervals
+- Provider migration, security, load, HITL reject/edit/revoke/resume tests; read-only shadow and canary with rollback
+- See [Agent Evaluation Playbook](Agent%20Evaluation%20Playbook.md) for detailed methodology and runnable examples.
 
 ### Safety checklist
 
@@ -541,6 +548,7 @@ Below is a practical playbook for when a manager assigns a project with little d
 
 **Deliverable:**
 - Roadmap + operational maturity plan
+- Named owners for evaluation datasets, release gates, incident response, rollback and business outcomes; report baseline vs candidate with uncertainty and residual risks.
 
 ---
 
